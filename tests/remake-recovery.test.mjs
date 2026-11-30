@@ -22,7 +22,7 @@ test('installed remake player recovers transient failures and cleans recovery li
   }
   const context = vm.createContext({ Hls, window: { Hls }, URL, video, hls: null,
     playback: { item: { lines: [{ episodes: [{ url: 'https://example.invalid/a.m3u8', title: '第一集' }] }] } },
-    $: () => ({}), saveProgress() {}, releaseMedia() {}, renderEpisodes() {} });
+    $: () => ({}), saveProgress() {}, releaseMedia() {}, renderEpisodes() {}, recoverPlayback() {} });
   vm.runInContext(source.slice(source.indexOf('function playEpisode('), source.indexOf('function syncSave(')), context);
   context.playEpisode(0, 0);
   const error = (type, details, fatal = true) => events.error(null, { type, details, fatal });

@@ -1,176 +1,36 @@
-# LibreTV - 免费在线视频搜索与观看平台
+# LibreTV 当前维护版
 
-<div align="center">
-  <img src="image/logo.png" alt="LibreTV Logo" width="120">
-  <br>
-  <p><strong>自由观影，畅享精彩</strong></p>
-</div>
+当前使用浅雾玻璃界面。Windows、电视网站、Node、Vercel 和 Netlify 共用 `remake/web` 的页面和 `remake/api.cjs` 的接口处理，不再叠加旧版 desktop/cinema 覆盖样式。
 
-## 📺 项目简介
+## 启动与构建
 
-LibreTV 是一个轻量级、免费的在线视频搜索与观看平台，提供来自多个视频源的内容搜索与播放服务。无需注册，即开即用，支持多种设备访问。项目结合了前端技术和后端代理功能，可部署在支持服务端功能的各类网站托管服务上。**项目门户**： [libretv.is-an.org](https://libretv.is-an.org)
+需要 Node.js 22 或更新版本。服务器使用 Node 自带功能，不需要安装生产依赖。
 
-本项目基于 [bestK/tv](https://github.com/bestK/tv) 进行重构与增强。
+- 本机网页：`node remake/server.cjs`，打开 `http://127.0.0.1:8900/`。
+- 网络服务：`node server.mjs`，默认监听 8080；支持 `PORT`、`HOST`、`PASSWORD` 环境变量。公开服务禁用本机自定义 API。
+- 更新已有 Windows 运行目录：`node scripts/sync-desktop.cjs`；核对文件：加 `--check`。
+- 从源码启动 Electron：`npm run desktop`（需要已有 Electron）。
+- Windows 安装包：运行 `scripts/build-windows-installer.ps1`；输出 `dist/LibreTV-Setup-Windows-x64.exe` 和 SHA256 文件。复用 `.local-runtime/libretv-remake`，不打包用户数据。安装包尚未签名。
+- 当前版本验证：`npm test`。保留的旧版测试依赖历史前端与旧代理，不属于当前版本的默认检查。
 
-<details>
-  <summary>点击查看项目截图</summary>
-  <img src="https://github.com/user-attachments/assets/df485345-e83b-4564-adf7-0680be92d3c7" alt="项目截图" style="max-width:600px">
-</details>
+## 电视自动更新
 
-## 🚀 快速部署
+Cloudflare Pages 构建命令为 `node scripts/build-tv.cjs`，输出目录为 `dist-tv`。页面、播放引擎或接口更改都会生成新的版本号。
 
-选择以下任一平台，点击一键部署按钮，即可快速创建自己的 LibreTV 实例：
+电视 APK 打开现有网站，无需为网页更新重装 APK。页面每五分钟及重新进入前台时检查版本，在未播放、未打开弹窗时刷新；不会为了更新打断正在播放的视频。
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FLibreSpark%2FLibreTV)  
-[![Deploy to Netlify](https://www.netlify.com/img/deploy/button.svg)](https://app.netlify.com/start/deploy?repository=https://github.com/LibreSpark/LibreTV)  
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/LibreSpark/LibreTV)
+Vercel 和 Netlify 的仓库配置使用同一界面与 API，构建时自动使用 `--static`。这两个适配器经过本地检查，本次未在这两个平台实际部署。
 
-## 🚨 重要声明
+## 播放与数据
 
-- 本项目仅供学习和个人使用，为避免版权纠纷，必须设置PASSWORD环境变量
-- 请勿将部署的实例用于商业用途或公开服务
-- 如因公开分享导致的任何法律问题，用户需自行承担责任
-- 项目开发者不对用户的使用行为承担任何法律责任
+设置面板会检查内置采集 API 的连接状态，并缓存两分钟。API 可连接只表示能读取片目，不保证每个视频地址都有效。
 
-## ⚠️ 同步与升级
+播放失败先尝试恢复连接，再切换到同集线路或其他来源中标题、语言、年份和集数一致的候选项；一轮最多涉及四个候选/线路，保留集数和进度。没有匹配项时显示错误并允许手动选择，不会循环重试或切换到其他作品。外部片源失效和网络限制仍会导致播放失败。
 
-Pull Bot 会反复触发无效的 PR 和垃圾邮件，严重干扰项目维护。作者可能会直接拉黑所有 Pull Bot 自动发起的同步请求的仓库所有者。
+同一浏览器来源中的旧收藏、观看历史会转换为当前格式，保留原始键值。未知来源的旧记录会重新搜索片名。不同设备、浏览器来源和不同桌面程序存储目录之间不会自动迁移或同步。
 
-**推荐做法：**
+当前界面只从 `remake/web` 加载；旧覆盖样式、旧窗口覆盖脚本、预览原型和任务创建的 UI 备份已清理。旧版基础页面、代理和历史测试暂留作兼容参考，不会进入当前 Windows/电视发布包。
 
-建议在 fork 的仓库中启用本仓库自带的 GitHub Actions 自动同步功能（见 `.github/workflows/sync.yml`）。 
+## 来源与许可
 
-如需手动同步主仓库更新，也可以使用 GitHub 官方的 [Sync fork](https://docs.github.com/cn/github/collaborating-with-issues-and-pull-requests/syncing-a-fork) 功能。
-
-对于更新后可能会出现的错误和异常，在设置中备份配置后，首先清除页面Cookie，然后 Ctrl + F5 刷新页面。再次访问网页检查是否解决问题。
-
-
-## 📋 详细部署指南
-
-### Cloudflare Pages
-
-1. Fork 或克隆本仓库到您的 GitHub 账户
-2. 登录 [Cloudflare Dashboard](https://dash.cloudflare.com/)，进入 Pages 服务
-3. 点击"创建项目"，连接您的 GitHub 仓库
-4. 使用以下设置：
-   - 构建命令：留空（无需构建）
-   - 输出目录：留空（默认为根目录）
-5. **⚠️ 重要：在"设置" > "环境变量"中添加 `PASSWORD` 变量（必须设置）**
-6. 点击"保存并部署"
-
-### Vercel
-
-1. Fork 或克隆本仓库到您的 GitHub/GitLab 账户
-2. 登录 [Vercel](https://vercel.com/)，点击"New Project"
-3. 导入您的仓库，使用默认设置
-4. **⚠️ 重要：在"Settings" > "Environment Variables"中添加 `PASSWORD` 变量（必须设置）**
-5. 点击"Deploy"
-
-
-### Docker
-```
-docker run -d \
-  --name libretv \
-  --restart unless-stopped \
-  -p 8899:8080 \
-  -e PASSWORD=your_password \
-  bestzwei/libretv:latest
-```
-
-### Docker Compose
-
-`docker-compose.yml` 文件：
-
-```yaml
-services:
-  libretv:
-    image: bestzwei/libretv:latest
-    container_name: libretv
-    ports:
-      - "8899:8080" # 将内部 8080 端口映射到主机的 8899 端口
-    environment:
-      - PASSWORD=${PASSWORD:-111111} # 可将 111111 修改为你想要的密码，默认为 your_password
-    restart: unless-stopped
-```
-启动 LibreTV：
-
-```bash
-docker compose up -d
-```
-访问 `http://localhost:8899` 即可使用。
-
-### 本地开发环境
-
-项目包含后端代理功能，需要支持服务器端功能的环境：
-
-```bash
-# 首先，通过复制示例来设置 .env 文件（可选）
-cp .env.example .env
-
-# 安装依赖
-npm install
-
-# 启动开发服务器
-npm run dev
-```
-
-访问 `http://localhost:8080` 即可使用（端口可在.env文件中通过PORT变量修改）。
-
-> ⚠️ 注意：使用简单静态服务器（如 `python -m http.server` 或 `npx http-server`）时，视频代理功能将不可用，视频无法正常播放。完整功能测试请使用 Node.js 开发服务器。
-
-## 🔧 自定义配置
-
-### 密码保护
-
-**重要提示**: 为确保安全，所有部署都必须设置 PASSWORD 环境变量，否则用户将看到设置密码的提示。
-
-
-### API兼容性
-
-LibreTV 支持标准的苹果 CMS V10 API 格式。添加自定义 API 时需遵循以下格式：
-- 搜索接口: `https://example.com/api.php/provide/vod/?ac=videolist&wd=关键词`
-- 详情接口: `https://example.com/api.php/provide/vod/?ac=detail&ids=视频ID`
-
-**添加 CMS 源**:
-1. 在设置面板中选择"自定义接口"
-2. 接口地址: `https://example.com/api.php/provide/vod`
-
-## ⌨️ 键盘快捷键
-
-播放器支持以下键盘快捷键：
-
-- **空格键**: 播放/暂停
-- **左右箭头**: 快退/快进
-- **上下箭头**: 音量增加/减小
-- **M 键**: 静音/取消静音
-- **F 键**: 全屏/退出全屏
-- **Esc 键**: 退出全屏
-
-## 🛠️ 技术栈
-
-- HTML5 + CSS3 + JavaScript (ES6+)
-- Tailwind CSS
-- HLS.js 用于 HLS 流处理
-- DPlayer 视频播放器核心
-- Cloudflare/Vercel/Netlify Serverless Functions
-- 服务端 HLS 代理和处理技术
-- localStorage 本地存储
-
-## ⚠️ 免责声明
-
-LibreTV 仅作为视频搜索工具，不存储、上传或分发任何视频内容。所有视频均来自第三方 API 接口提供的搜索结果。如有侵权内容，请联系相应的内容提供方。
-
-本项目开发者不对使用本项目产生的任何后果负责。使用本项目时，您必须遵守当地的法律法规。
-
-## 🤝 衍生项目
-
-它们提供了更多丰富的自定义功能，欢迎体验~
-
-- **[MoonTV](https://github.com/senshinya/MoonTV)**  
-- **[OrionTV](https://github.com/zimplexing/OrionTV)**  
-
-## 🥇 感谢支持
-
-- **[Sharon](https://sharon.io)**
-- **[ZMTO](https://zmto.com)**
-- **[YXVM](https://yxvm.com)**  
+本项目基于 [LibreSpark/LibreTV](https://github.com/LibreSpark/LibreTV) 与 [bestK/tv](https://github.com/bestK/tv) 修改，使用 Apache-2.0 许可，详见 LICENSE。保留上游署名及第三方许可。应用只搜索第三方提供的链接，不储存影视内容；请仅访问有权观看的内容。

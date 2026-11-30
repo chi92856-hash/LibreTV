@@ -34,17 +34,33 @@ const shelfPicks = [...picks, ...[
   ['better-call-saul', '风骚律师', '2015', '剧情 / 犯罪', 'series']
 ].map(([id, title, year, genre, kind]) => ({ id, title, year, genre, kind, poster: `/media/${id}.jpg` }))];
 function read(key, fallback) {
-  try { return JSON.parse(localStorage.getItem(`libretv-remake:${key}`)) ?? fallback; }
+  try {
+    const value = JSON.parse(localStorage.getItem(`libretv-remake:${key}`));
+    if (Array.isArray(fallback)) return Array.isArray(value) ? value : fallback;
+    if (fallback && typeof fallback === 'object') return value && typeof value === 'object' && !Array.isArray(value) ? value : fallback;
+    return typeof value === typeof fallback ? value : fallback;
+  }
   catch { return fallback; }
 }
+let storageWarningShown = false;
 function write(key, value) {
-  localStorage.setItem(`libretv-remake:${key}`, JSON.stringify(value));
+  try { localStorage.setItem(`libretv-remake:${key}`, JSON.stringify(value)); return true; }
+  catch {
+    if (!storageWarningShown) { storageWarningShown = true; notify('本机存储不可用，本次更改可能无法保存。'); }
+    return false;
+  }
 }
-const library = new Map(read('library', []));
-const history = new Map(read('history', []));
+function readCollection(key) {
+  return new Map(read(key, []).filter(entry => Array.isArray(entry) && entry.length === 2 && typeof entry[0] === 'string' &&
+    entry[1] && typeof entry[1] === 'object' && typeof entry[1].title === 'string' && typeof entry[1].source === 'string' &&
+    ['string', 'number'].includes(typeof entry[1].id)));
+}
+const library = readCollection('library');
+const history = readCollection('history');
 const settings = { source: '', autoNext: false, ...read('settings', {}) };
-const customSources = read('sources', []);
-const customTags = read('tags', []);
+settings.autoNext = settings.autoNext === true;
+const customSources = read('sources', []).filter(item => item && typeof item.id === 'string' && typeof item.name === 'string' && typeof item.endpoint === 'string');
+const customTags = read('tags', []).filter(item => item && typeof item.id === 'string' && typeof item.name === 'string');
 const presetTags = [...new Set(shelfPicks.flatMap(item => item.genre.split(' / ')))].map(name => ({ id: `preset-${name}`, name }));
 const findTag = id => customTags.find(tag => tag.id === id) || presetTags.find(tag => tag.id === id);
 const motion = matchMedia('(prefers-reduced-motion: no-preference)');
@@ -70,8 +86,33 @@ let searchRequest;
 let playback;
 let hls;
 let lastSave = 0;
-let accessHash = read('accessHash', localStorage.getItem('passwordHash') || localStorage.getItem('proxyAuthHash') || '');
+let accessHash = read('accessHash', '');
+try { accessHash ||= localStorage.getItem('passwordHash') || localStorage.getItem('proxyAuthHash') || ''; } catch { /* Storage may be disabled. */ }
 let accessRequest;
+let recoveryRequest;
+
+function migrateLegacyCollections() {
+  try {
+    if (read('legacyMigrated', false)) return;
+    const oldHistory = JSON.parse(localStorage.getItem('viewingHistory') || '[]');
+    const oldLibrary = JSON.parse(localStorage.getItem('libretvSavedTitles') || '[]');
+    for (const entry of Array.isArray(oldHistory) ? oldHistory : []) {
+      if (!entry || typeof entry.title !== 'string') continue;
+      const source = /量子|liangzi|lizi/.test(`${entry.sourceName} ${entry.sourceCode}`) ? 'lizi' : /暴风|baofeng/.test(`${entry.sourceName} ${entry.sourceCode}`) ? 'baofeng' : 'legacy';
+      const id = source !== 'legacy' && /^\d{1,16}$/.test(String(entry.vod_id)) ? String(entry.vod_id) : entry.title;
+      const item = { id, source: /^\d{1,16}$/.test(id) ? source : 'legacy', title: entry.title,
+        episode: Math.max(0, Number(entry.episodeIndex) || 0), position: Math.max(0, Number(entry.playbackPosition) || 0),
+        duration: Math.max(0, Number(entry.duration) || 0), time: Number(entry.timestamp) || 0 };
+      if (!history.has(keyFor(item))) history.set(keyFor(item), item);
+    }
+    for (const title of Array.isArray(oldLibrary) ? oldLibrary : []) {
+      if (typeof title !== 'string' || [...library.values()].some(item => item.title === title)) continue;
+      const item = { id: title, source: 'legacy', title };
+      library.set(keyFor(item), item);
+    }
+    if (write('history', [...history]) && write('library', [...library])) write('legacyMigrated', true);
+  } catch { /* Leave original records intact when legacy data is unreadable. */ }
+}
 
 function notify(message) {
   const toast = $('#toast');
@@ -198,6 +239,7 @@ function updateRotation() {
 }
 
 function setView(next) {
+  if (next !== 'watch') searchRequest?.abort();
   if (view === 'watch' && next !== 'watch') stopPlayback();
   view = next;
   $('#discover').hidden = next !== 'discover';
@@ -253,19 +295,30 @@ function renderContinueWatching() {
   }));
 }
 function openSaved(item) {
+  if (item.source === 'legacy') return openSearch(item.title);
   if (item.direct) return openWatch(item, { resume: item.position || 0 });
   return openDetail(item, item);
 }
 async function get(path, signal, source) {
   const headers = source ? { 'X-LibreTV-Endpoint': source.endpoint } : {};
   if (accessHash) headers['X-LibreTV-Auth'] = accessHash;
-  const response = await fetch(path, { signal, headers });
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20000);
+  const requestSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+  let response, data;
+  try {
+    response = await fetch(path, { signal: requestSignal, headers });
+    data = await response.json();
+  } catch (error) {
+    if (controller.signal.aborted && !signal?.aborted) throw new Error('请求超时，请检查网络或切换片源。');
+    throw error;
+  } finally { clearTimeout(timeout); }
   if (response.status === 401) {
+    if (signal?.aborted) throw new DOMException('Request aborted', 'AbortError');
     await requestAccess();
     if (signal?.aborted) throw new DOMException('Request aborted', 'AbortError');
     return get(path, signal, source);
   }
-  const data = await response.json();
   if (!response.ok) throw new Error(data.error || '请求失败');
   return data;
 }
@@ -350,6 +403,8 @@ function saveProgress() {
   write('history', [...history].sort((a, b) => b[1].time - a[1].time).slice(0, 80));
 }
 function releaseMedia() {
+  recoveryRequest?.abort();
+  recoveryRequest = null;
   hls?.destroy();
   hls = null;
   video.pause();
@@ -368,7 +423,7 @@ function openWatch(item, resume = {}) {
   setView('watch');
   const line = item.lines[resume.line] ? resume.line : 0;
   const episode = item.lines[line]?.episodes[resume.episode] ? resume.episode : 0;
-  playback = { item, line, episode, started: false };
+  playback = { item, line, episode, started: false, recovery: resume.recovery || { attempted: new Set(), active: false } };
   $('#watch-title').textContent = item.title;
   $('#watch-meta').textContent = titleMeta(item);
   video.poster = item.poster || '';
@@ -376,7 +431,7 @@ function openWatch(item, resume = {}) {
   renderEpisodes();
   // Removing non-media lines may change a saved line index, but not its episode position.
   const position = episode === resume.episode ? resume.position ?? resume.resume : resume.resume;
-  if (item.lines.length) playEpisode(line, episode, position, false);
+  if (item.lines.length) playEpisode(line, episode, position, resume.autoplay === true, Boolean(resume.recovery));
   else $('#play-status').textContent = '这个片源没有可用的播放线路。';
 }
 function choices(items, active, onClick) {
@@ -396,13 +451,12 @@ function renderEpisodes() {
   $('#episodes').replaceChildren(...choices(entries, episode, index => playEpisode(line, index)));
   $('#next').disabled = episode + 1 >= entries.length;
 }
-function playEpisode(line, episode, position = 0, autoplay = true) {
+function playEpisode(line, episode, position = 0, autoplay = true, recovering = false) {
   const entry = playback?.item.lines[line]?.episodes[episode];
   if (!entry) return;
   saveProgress();
-  playback.line = line;
-  playback.episode = episode;
-  playback.started = false;
+  playback = { ...playback, line, episode, started: false,
+    recovery: recovering ? playback.recovery : { attempted: new Set(), active: false } };
   releaseMedia();
   renderEpisodes();
   const current = playback;
@@ -412,7 +466,7 @@ function playEpisode(line, episode, position = 0, autoplay = true) {
     if (current !== playback) return;
     if (position > 0 && Number.isFinite(video.duration)) video.currentTime = Math.min(position, video.duration);
     status.textContent = entry.title;
-    if (autoplay) video.play().catch(() => { status.textContent = '点击播放器中的播放按钮继续。'; });
+    if (autoplay) video.play().catch(() => { if (current === playback) status.textContent = '点击播放器中的播放按钮继续。'; });
   };
   const isHls = /\.m3u8$/i.test(new URL(entry.url).pathname);
   if (isHls && !video.canPlayType('application/vnd.apple.mpegurl') && window.Hls?.isSupported()) {
@@ -448,6 +502,7 @@ function playEpisode(line, episode, position = 0, autoplay = true) {
       }
       status.textContent = `播放失败：${code ? `HTTP ${code}` : data.details || '视频加载或解码失败'}，请尝试其他片源。`;
       activeHls.stopLoad();
+      recoverPlayback(status.textContent);
     });
     hls.loadSource(entry.url);
     hls.attachMedia(video);
@@ -457,6 +512,61 @@ function syncSave() {
   const saved = library.has(keyFor(playback.item));
   $('#save').setAttribute('aria-pressed', String(saved));
   $('#save').lastElementChild.textContent = saved ? '已加入片单' : '加入片单';
+}
+function matchingTitle(title) {
+  return String(title || '').normalize('NFKC').replace(/[\s\p{P}\p{S}]/gu, '').replace(/(国语|英语)版$/, '$1');
+}
+async function recoverPlayback(reason) {
+  const current = playback;
+  if (!current || current.recovery.active || current.item.direct) return;
+  const recovery = current.recovery;
+  recovery.attempted.add(`${keyFor(current.item)}:${current.line}`);
+  if (recovery.attempted.size >= 4) return;
+  recovery.active = true;
+  const position = video.currentTime || 0;
+  const autoplay = !video.paused;
+  const request = new AbortController();
+  recoveryRequest = request;
+  const status = $('#play-status');
+  const isCurrent = () => current === playback && !request.signal.aborted;
+  status.textContent = '线路失效，正在检查其他片源…';
+  try {
+    const nextLine = current.item.lines.findIndex((line, index) => line.episodes[current.episode] && !recovery.attempted.has(`${keyFor(current.item)}:${index}`));
+    if (nextLine >= 0) {
+      recovery.active = false;
+      playEpisode(nextLine, current.episode, position, autoplay, true);
+      return;
+    }
+    // Same title, season, language and year only; never silently switch to a different work.
+    const query = current.item.title.replace(/(国语|英语)(版)?$/, '');
+    const data = await get(`/api/search?${new URLSearchParams({ q: query })}`, request.signal);
+    const candidates = data.items.filter(item => item.source !== current.item.source && matchingTitle(item.title) === matchingTitle(current.item.title) &&
+      (!item.year || !current.item.year || item.year === current.item.year) && ![...recovery.attempted].some(key => key.startsWith(keyFor(item) + ':')));
+    for (const item of candidates) {
+      if (!isCurrent() || recovery.attempted.size >= 4) break;
+      recovery.attempted.add(`${keyFor(item)}:0`);
+      let detail;
+      try { detail = await get(`/api/detail?${new URLSearchParams({ id: item.id, source: item.source })}`, request.signal); }
+      catch { continue; }
+      if (!isCurrent()) return;
+      if (!detail.lines[0]?.episodes[current.episode] || detail.lines[0].episodes.length !== current.item.lines[current.line].episodes.length) continue;
+      recovery.active = false;
+      openWatch(detail, { episode: current.episode, position, autoplay, recovery });
+      notify(`已切换到${item.provider || '其他片源'}`);
+      return;
+    }
+    if (isCurrent()) status.textContent = `${reason} 未找到同版本的其他可用片源。`;
+  } catch {
+    if (isCurrent()) status.textContent = `${reason} 自动切换未成功，请手动选择其他搜索结果。`;
+  } finally { recovery.active = false; }
+}
+async function refreshSourceHealth() {
+  const output = $('#source-health');
+  output.textContent = '正在检查片源连接…';
+  try {
+    const result = await get('/api/source-health');
+    output.textContent = result.sources.map(source => `${source.name}：${source.available ? '可连接' : '暂不可连接'}`).join('；');
+  } catch (error) { output.textContent = error.message; }
 }
 $('#save').addEventListener('click', () => {
   const item = playback.item;
@@ -480,6 +590,7 @@ video.addEventListener('error', () => {
   if (!playback || !video.error) return;
   const messages = { 1: '播放请求被中止', 2: '视频网络连接失败', 3: '视频解码失败，当前设备可能不支持该编码', 4: '播放地址不可用或不是有效视频' };
   $('#play-status').textContent = `播放失败：${messages[video.error.code] || '未知媒体错误'}，请尝试其他片源。`;
+  if (video.error.code !== 1) recoverPlayback($('#play-status').textContent);
 });
 video.addEventListener('ended', () => { if (settings.autoNext) nextEpisode(); });
 window.addEventListener('pagehide', saveProgress);
@@ -501,10 +612,11 @@ document.querySelectorAll('[data-step]').forEach(button => button.addEventListen
 $('#feature-pause').addEventListener('click', () => { rotationPaused = !rotationPaused; updateRotation(); });
 $('#feature-search').addEventListener('click', () => openSearch(picks[featureIndex].title));
 $('[data-dialog="search"]').addEventListener('click', () => openSearch());
-$('[data-dialog="settings"]').addEventListener('click', event => openPanel(settingsDialog, event.currentTarget));
+$('[data-dialog="settings"]').addEventListener('click', event => { openPanel(settingsDialog, event.currentTarget); refreshSourceHealth(); });
 $('#quick-source').addEventListener('click', () => {
   openPanel(settingsDialog, $('#quick-source'));
   $('#source').focus();
+  refreshSourceHealth();
 });
 document.querySelectorAll('[data-dismiss]').forEach(button => button.addEventListener('click', () => closePanel(button.closest('dialog'))));
 searchDialog.addEventListener('close', () => searchRequest?.abort());
@@ -672,17 +784,15 @@ if (window.libreWindow) {
   });
   document.querySelectorAll('[data-window]').forEach(button => {
     button.addEventListener('click', event => { if (event.isTrusted) window.libreWindow[button.dataset.window](); });
-    button.addEventListener('pointermove', event => {
-      if (!motion.matches || event.pointerType !== 'mouse') return;
-      const bounds = button.getBoundingClientRect();
-      button.style.setProperty('--gx', `${event.clientX - bounds.left}px`);
-      button.style.setProperty('--gy', `${event.clientY - bounds.top}px`);
-    });
   });
 }
 showFeature(0);
 updateRotation();
+motion.addEventListener('change', () => {
+  if (!motion.matches) { rotationPaused = true; updateRotation(); }
+});
 renderTags();
+migrateLegacyCollections();
 renderContinueWatching();
 
 // The decorative capsule follows intent without changing the selected business value.

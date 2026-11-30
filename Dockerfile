@@ -1,34 +1,10 @@
-FROM node:lts-alpine
-
-LABEL maintainer="LibreTV Team"
-LABEL description="LibreTV - 免费在线视频搜索与观看平台"
-
-# 设置环境变量
-ENV PORT=8080
-ENV CORS_ORIGIN=*
-ENV DEBUG=false
-ENV REQUEST_TIMEOUT=5000
-ENV MAX_RETRIES=2
-ENV CACHE_MAX_AGE=1d
-
-# 设置工作目录
+FROM node:22-alpine
 WORKDIR /app
-
-# 复制 package.json 和 package-lock.json（如果存在）
-COPY package*.json ./
-
-# 安装依赖
-RUN npm ci --only=production && npm cache clean --force
-
-# 复制应用文件
-COPY . .
-
-# 暴露端口
+ENV PORT=8080
+ENV HOST=0.0.0.0
+COPY server.mjs ./
+COPY remake/server.cjs remake/api.cjs remake/catalog.cjs ./remake/
+COPY remake/web ./remake/web
 EXPOSE 8080
-
-# 健康检查
-HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
-  CMD node -e "require('http').get('http://localhost:8080', (res) => { process.exit(res.statusCode === 200 ? 0 : 1) }).on('error', () => process.exit(1))"
-
-# 启动应用
-CMD ["npm", "start"]
+HEALTHCHECK --interval=30s --timeout=5s CMD node -e "fetch('http://127.0.0.1:8080').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+CMD ["node", "server.mjs"]

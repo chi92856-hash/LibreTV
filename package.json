@@ -7,12 +7,21 @@
   "author": "bestZwei",
   "license": "Apache-2.0",
   "scripts": {
-    "dev": "nodemon server.mjs",
+    "dev": "node --watch server.mjs",
     "start": "node server.mjs",
     "desktop:sync": "node scripts/sync-desktop.cjs",
     "desktop:check": "node scripts/sync-desktop.cjs --check",
-    "test:optimizations": "node --test tests/optimizations.test.mjs",
-    "desktop": "electron desktop-main.cjs"
+    "desktop": "electron desktop-main.cjs",
+    "test": "node --test tests/remake-*.test.mjs tests/tv-*.test.mjs tests/playable-lines.test.mjs tests/deployment-adapters.test.mjs",
+    "build:tv": "node scripts/build-tv.cjs",
+    "build:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows-installer.ps1"
+  },
+  "devDependencies": {
+    "electron": "^45.0.0",
+    "nodemon": "^3.1.10"
+  },
+  "engines": {
+    "node": ">=22"
   },
   "dependencies": {
     "axios": "^1.9.0",
@@ -20,9 +29,5 @@
     "dotenv": "^16.5.0",
     "express": "^5.1.0",
     "node-fetch": "^3.3.2"
-  },
-  "devDependencies": {
-    "electron": "^45.0.0",
-    "nodemon": "^3.1.10"
   }
 }

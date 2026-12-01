@@ -4,7 +4,7 @@ const path = require('node:path');
 const { Readable } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 
-const { handleApi } = require('./api.cjs');
+const { handleDesktopApi } = require('./desktop-api.cjs');
 const assets = path.join(__dirname, 'web');
 const mime = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.jpg': 'image/jpeg' };
 
@@ -25,7 +25,8 @@ function startServer(port = 8900, options = {}) {
       try {
         const url = new URL(request.url, origin);
         if (url.pathname.startsWith('/api/')) {
-          const result = await handleApi(new Request(url, { headers: request.headers }), { PASSWORD: options.password }, { allowCustom: host === '127.0.0.1' });
+          const result = await handleDesktopApi(new Request(url, { headers: request.headers }), { PASSWORD: options.password },
+            { allowCustom: host === '127.0.0.1', cloudFallback: host === '127.0.0.1' && options.cloudFallback === true });
           response.writeHead(result.status, Object.fromEntries(result.headers));
           if (result.body) await pipeline(Readable.fromWeb(result.body), response);
           else response.end();

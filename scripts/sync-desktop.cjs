@@ -4,7 +4,7 @@ const root = path.resolve(__dirname, '..');
 if (!process.argv.includes('--check')) require('../remake/build-desktop.cjs');
 else {
   const target = path.join(root, '.local-runtime/libretv-remake/resources/app');
-  const files = ['package.json', 'desktop.cjs', 'preload.cjs', 'server.cjs', 'catalog.cjs', 'api.cjs'];
+  const files = ['package.json', 'desktop.cjs', 'preload.cjs', 'server.cjs', 'catalog.cjs', 'api.cjs', 'desktop-api.cjs'];
   function collect(dir) {
     for (const entry of fs.readdirSync(path.join(root, 'remake', dir), { withFileTypes: true })) {
       const file = path.join(dir, entry.name);

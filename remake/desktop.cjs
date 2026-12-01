@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, Menu } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, net } = require('electron');
 const path = require('node:path');
 const { startServer } = require('./server.cjs');
 
@@ -22,8 +22,10 @@ if (!app.requestSingleInstanceLock()) {
     server?.closeAllConnections();
   });
   app.whenReady().then(async () => {
+    // Share the player's proxy-aware network stack instead of Node's direct-only HTTP stack.
+    globalThis.fetch = (input, init) => net.fetch(input instanceof URL ? input.href : input, init);
     // Keep a stable origin so the desktop library and playback history persist across launches.
-    server = await startServer(8901);
+    server = await startServer(8901, { cloudFallback: true });
     const origin = `http://127.0.0.1:${server.address().port}`;
     Menu.setApplicationMenu(null);
     window = new BrowserWindow({

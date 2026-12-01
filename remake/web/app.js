@@ -565,7 +565,7 @@ async function refreshSourceHealth() {
   output.textContent = '正在检查片源连接…';
   try {
     const result = await get('/api/source-health');
-    output.textContent = result.sources.map(source => `${source.name}：${source.available ? '可连接' : '暂不可连接'}`).join('；');
+    output.textContent = result.sources.map(source => `${source.name}：${source.available ? `可连接${source.via === 'cloud' ? '（云端）' : ''}` : '暂不可连接'}`).join('；');
   } catch (error) { output.textContent = error.message; }
 }
 $('#save').addEventListener('click', () => {
